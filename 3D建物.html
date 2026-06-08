@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 建築圖 (修復旋轉按鈕版)</title>
+    <style>
+        body { margin: 0; padding: 20px; font-family: "Microsoft JhengHei", sans-serif; background-color: #f0f2f5; }
+        #panel { margin-bottom: 15px; padding: 20px; background: white; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); display: flex; flex-direction: column; gap: 15px; }
+        .row { display: flex; flex-wrap: wrap; gap: 15px; align-items: center; }
+        .input-group { display: flex; flex-direction: column; }
+        label { font-size: 14px; color: #333; margin-bottom: 5px; font-weight: bold; }
+        input, select { width: 90px; padding: 8px; border: 1px solid #ccd0d5; border-radius: 6px; font-size: 15px; }
+        button { padding: 6px 12px; border: none; border-radius: 6px; font-size: 13px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        
+        .btn-primary { background: #0062cc; color: white; }
+        .btn-primary:hover { background: #004fa3; }
+        .btn-secondary { background: #e4e6eb; color: #050505; }
+        .btn-secondary:hover { background: #d8dadf; }
+        .btn-success { background: #28a745; color: white; }
+        .btn-danger { background: #dc3545; color: white; }
+        .btn-danger:hover { background: #c82333; }
+        
+/* 2. 新增懸浮工具列的樣式 */
+        .floating-toolbar {
+            position: absolute;
+            top: 15px;      /* 距離上方 15px */
+            right: 15px;    /* 距離右方 15px */
+            display: flex;
+            flex-direction: column; /* 讓按鈕直向排列 */
+            gap: 8px;       /* 按鈕之間的間距 */
+            background: rgba(255, 255, 255, 0.85); /* 半透明白底 */
+            padding: 12px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            z-index: 10;    /* 確保按鈕浮在 3D 畫面的最上層 */
+            width: 180px;   /* 限制工具列寬度 */
+        }
+        #dynamic-floors { display: flex; flex-wrap: wrap; gap: 10px; padding: 15px; background: #f8f9fa; border: 1px dashed #ccc; border-radius: 8px; width: 100%; box-sizing: border-box; }
+        
+        #selection-tools { display: none; background: #fff3cd; padding: 12px; border-radius: 8px; border: 1px solid #ffeeba; margin-top: 5px; align-items: center; }
+        
+        #canvas-container { width: 100%; height: 65vh; background: #e9ebee; border-radius: 10px; overflow: hidden; position: relative; border: 1px solid #ddd; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
+</head>
+<body>
+
+    <div id="panel">
+        <div class="row">
+            <div class="input-group">
+                <label>屋頂樣式</label>
+                <select id="val-type">
+                    <option value="flat">平屋頂</option>
+                    <option value="shed" selected>單向斜坡 (Shed)</option>
+                    <option value="gable">人字形雙坡 (Gable)</option>
+                </select>
+            </div>
+            <div class="input-group"><label>面寬 (m):</label><input type="number" id="val-l" value="3" step="0.5"></div>
+            <div class="input-group"><label>深度 (m):</label><input type="number" id="val-w" value="12" step="0.5"></div>
+            <div class="input-group"><label>樓層數 (N):</label><input type="number" id="val-floors" value="1" min="1" onchange="updateFloorInputs()"></div>
+            <div class="input-group"><label>屋頂淨高 (m):</label><input type="number" id="val-roof-h" value="1.5" step="0.1"></div>
+            <div class="input-group"><label>全域指北針 (°):</label><input type="number" id="val-north" value="0" onchange="updateCompassDirection()"></div>
+        </div>
+
+<div id="dynamic-floors" class="row"></div>
+    </div> <div id="canvas-container" style="position: relative;">
+        
+        <div class="floating-toolbar">
+            <button class="btn-primary" onclick="addBuilding()">➕ 新增建物</button>
+            <button class="btn-secondary" id="btn-edit" onclick="toggleEditMode()">✏️ 開啟編輯模式</button>
+            <button class="btn-secondary" onclick="undoAction()">↩️ 復原 (Undo)</button>
+            <button class="btn-secondary" onclick="toggleDimensions()">📐 顯示/隱藏標註</button>
+            <button class="btn-success" style="background-color: #17a2b8;" onclick="exportToDXF()">📐 匯出 3D DXF</button>
+            
+            <div id="selection-tools" style="display: none; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #ccc;">
+                <span style="font-size: 13px; font-weight: bold; color: #856404;">🎯 已選取建物：</span>
+                <button class="btn-secondary" id="btn-mode" onclick="toggleTransformMode()">🔄 目前操作: 平移</button>
+                <button class="btn-danger" onclick="deleteSelectedBuilding()">🗑️ 刪除此建物</button>
+            </div>
+        </div>
+
+    </div>
+    <div id="canvas-container"></div>
+
+    <script>
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xf0f2f5);
+        
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+        camera.position.set(15, 12, 20); 
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.target.set(0, 2, 0);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.5);
+        dirLight.position.set(20, 30, 20);
+        scene.add(dirLight);
+        scene.add(new THREE.GridHelper(50, 50, 0x888888, 0xcccccc));
+
+        let buildings = []; 
+        let compassMesh = null;
+        let isDimVisible = true;
+        let editMode = false;
+        let selectedBuilding = null;
+        
+        let undoStack = []; 
+        let dragStartPosition = new THREE.Vector3();
+        let dragStartRotation = new THREE.Euler();
+
+        const transformControl = new THREE.TransformControls(camera, renderer.domElement);
+        scene.add(transformControl);
+
+        transformControl.addEventListener('dragging-changed', function (event) {
+            controls.enabled = !event.value; 
+            
+            if (event.value && selectedBuilding) {
+                dragStartPosition.copy(selectedBuilding.position);
+                dragStartRotation.copy(selectedBuilding.rotation);
+            } else if (!event.value && selectedBuilding) {
+                if (!dragStartPosition.equals(selectedBuilding.position) || !dragStartRotation.equals(selectedBuilding.rotation)) {
+                    undoStack.push({
+                        type: 'transform',
+                        object: selectedBuilding,
+                        oldPosition: dragStartPosition.clone(),
+                        oldRotation: dragStartRotation.clone()
+                    });
+                }
+            }
+        });
+
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        function updateFloorInputs() {
+            const floors = parseInt(document.getElementById('val-floors').value);
+            const floorsContainer = document.getElementById('dynamic-floors'); // 變更變數名稱避免衝突
+            floorsContainer.innerHTML = '<strong>各樓層高度設定：</strong><br>'; 
+            for (let i = 1; i <= floors; i++) {
+                floorsContainer.innerHTML += `<div class="input-group"><label>${i}F 高度(m):</label><input type="number" id="val-f${i}" value="3" class="floor-height" step="0.5"></div>`;
+            }
+        }
+
+        function createCompass() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256; canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.beginPath(); ctx.arc(128, 128, 110, 0, 2 * Math.PI); ctx.fillStyle = 'rgba(255, 255, 255, 0.8)'; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = '#333'; ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(128, 20); ctx.lineTo(165, 128); ctx.lineTo(128, 105); ctx.lineTo(91, 128); ctx.closePath(); ctx.fillStyle = '#cc0000'; ctx.fill();
+            ctx.beginPath(); ctx.moveTo(128, 236); ctx.lineTo(165, 128); ctx.lineTo(128, 151); ctx.lineTo(91, 128); ctx.closePath(); ctx.fillStyle = '#888888'; ctx.fill();
+            ctx.font = 'bold 45px Arial'; ctx.fillStyle = '#cc0000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('N', 128, 65);
+
+            const texture = new THREE.CanvasTexture(canvas);
+            const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
+            mesh.rotation.x = -Math.PI / 2;
+            return mesh;
+        }
+
+        function updateCompassDirection() {
+            if (compassMesh) {
+                const angle = parseFloat(document.getElementById('val-north').value) || 0;
+                compassMesh.rotation.z = THREE.MathUtils.degToRad(-angle);
+            }
+        }
+
+        function createTextSprite(message) {
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            canvas.width = 256; canvas.height = 128;
+            
+            context.font = "Bold 40px Arial"; context.fillStyle = "rgba(0, 0, 0, 0.75)"; context.roundRect(10, 30, 236, 68, 15); context.fill();
+            context.fillStyle = "#ffffff"; context.textAlign = "center"; context.textBaseline = "middle"; context.fillText(message, 128, 64);
+
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthTest: false }));
+            sprite.scale.set(2.4, 1.2, 1); 
+            return sprite;
+        }
+
+        function addBuilding() {
+            const type = document.getElementById('val-type').value;
+            const floors = parseInt(document.getElementById('val-floors').value);
+            const L = parseFloat(document.getElementById('val-l').value);
+            const W = parseFloat(document.getElementById('val-w').value);
+            const roofH = parseFloat(document.getElementById('val-roof-h').value);
+
+            const buildingGroup = new THREE.Group();
+            
+            const offsetX = (Math.random() - 0.5) * 10;
+            const offsetZ = (Math.random() - 0.5) * 10;
+            buildingGroup.position.set(offsetX, 0, offsetZ);
+
+            const localDimGroup = new THREE.Group();
+            localDimGroup.name = "dimensions"; 
+            localDimGroup.visible = isDimVisible;
+            buildingGroup.add(localDimGroup);
+
+            const material = new THREE.MeshLambertMaterial({ color: 0x3498db, transparent: true, opacity: 0.85 });
+            const lineMaterial = new THREE.LineBasicMaterial({ color: 0x1f3a52, linewidth: 2 });
+
+            let currentY = 0;
+            for (let i = 1; i <= floors; i++) {
+                const fHeight = parseFloat(document.getElementById(`val-f${i}`).value) || 3;
+                const isTopFloor = (i === floors);
+
+                const shape = new THREE.Shape();
+                shape.moveTo(0, 0); shape.lineTo(L, 0);
+
+                if (isTopFloor && type === 'shed') {
+                    shape.lineTo(L, fHeight + roofH); shape.lineTo(0, fHeight);
+                } else if (isTopFloor && type === 'gable') {
+                    shape.lineTo(L, fHeight); shape.lineTo(L/2, fHeight + roofH); shape.lineTo(0, fHeight);
+                } else {
+                    shape.lineTo(L, fHeight); shape.lineTo(0, fHeight);
+                }
+                shape.lineTo(0, 0);
+
+                const geometry = new THREE.ExtrudeGeometry(shape, { depth: W, bevelEnabled: false });
+                geometry.translate(-L/2, currentY, -W/2);
+                
+                buildingGroup.add(new THREE.Mesh(geometry, material));
+                buildingGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), lineMaterial));
+
+                const dimF = createTextSprite(`${i}F=${fHeight}m`);
+                dimF.position.set(-L/2 - 1, currentY + fHeight/2, W/2);
+                localDimGroup.add(dimF);
+
+                currentY += fHeight;
+            }
+
+            if (type !== 'flat') {
+                const dimRoof = createTextSprite(`屋頂=${roofH}m`);
+                dimRoof.position.set((type === 'shed') ? L/2 + 1 : 0, currentY + roofH + 0.5, 0); 
+                localDimGroup.add(dimRoof);
+            }
+
+            const dimL = createTextSprite(`面寬=${L}m`); dimL.position.set(0, 0, W/2 + 1); localDimGroup.add(dimL);
+            const dimW = createTextSprite(`深度=${W}m`); dimW.position.set(L/2 + 1, 0, 0); localDimGroup.add(dimW);
+
+            scene.add(buildingGroup);
+            buildings.push(buildingGroup);
+
+            undoStack.push({ type: 'add', object: buildingGroup });
+
+            if (!compassMesh) {
+                compassMesh = createCompass(); scene.add(compassMesh); updateCompassDirection();
+                compassMesh.position.set(-8, 0.05, 8); 
+            }
+        }
+
+        function deleteSelectedBuilding() {
+            if (!selectedBuilding) return;
+
+            undoStack.push({ type: 'delete', object: selectedBuilding });
+
+            scene.remove(selectedBuilding);
+            buildings = buildings.filter(b => b !== selectedBuilding);
+            transformControl.detach();
+            selectedBuilding = null;
+            updateSelectionUI(); 
+        }
+
+        function undoAction() {
+            if (undoStack.length === 0) {
+                alert("目前沒有可以復原的動作！");
+                return;
+            }
+
+            const lastAction = undoStack.pop();
+
+            if (lastAction.type === 'transform') {
+                lastAction.object.position.copy(lastAction.oldPosition);
+                lastAction.object.rotation.copy(lastAction.oldRotation);
+            } 
+            else if (lastAction.type === 'add') {
+                scene.remove(lastAction.object);
+                buildings = buildings.filter(b => b !== lastAction.object);
+                if (selectedBuilding === lastAction.object) {
+                    transformControl.detach();
+                    selectedBuilding = null;
+                    updateSelectionUI();
+                }
+            } 
+            else if (lastAction.type === 'delete') {
+                scene.add(lastAction.object);
+                buildings.push(lastAction.object);
+            }
+        }
+
+        function toggleDimensions() {
+            isDimVisible = !isDimVisible;
+            buildings.forEach(building => {
+                const dimGroup = building.getObjectByName("dimensions");
+                if (dimGroup) dimGroup.visible = isDimVisible;
+            });
+        }
+
+        function updateSelectionUI() {
+            const tools = document.getElementById('selection-tools');
+            if (editMode && selectedBuilding) {
+                tools.style.display = 'flex';
+            } else {
+                tools.style.display = 'none';
+            }
+        }
+
+        function toggleEditMode() {
+            editMode = !editMode;
+            const btnEdit = document.getElementById('btn-edit');
+            
+            if (editMode) {
+                btnEdit.innerText = "✅ 結束編輯模式";
+                btnEdit.className = "btn-success";
+                
+                // 【修復重點】：切換回平移模式時，確保把 X、Y、Z 三個軸向的顯示都打開
+                transformControl.setMode('translate');
+                transformControl.showX = true;
+                transformControl.showY = true;
+                transformControl.showZ = true;
+                
+                document.getElementById('btn-mode').innerText = "🔄 目前操作: 平移";
+            } else {
+                btnEdit.innerText = "✏️ 開啟編輯模式";
+                btnEdit.className = "btn-secondary";
+                transformControl.detach(); 
+                selectedBuilding = null;
+            }
+            updateSelectionUI();
+        }
+
+        function toggleTransformMode() {
+            const btnMode = document.getElementById('btn-mode');
+            if (transformControl.getMode() === 'translate') {
+                transformControl.setMode('rotate');
+                // 進入旋轉模式時，明確隱藏 X 和 Z 軸的旋轉圈，只留下 Y 軸 (水平旋轉)
+                transformControl.showX = false; 
+                transformControl.showZ = false;
+                transformControl.showY = true;
+                btnMode.innerText = "🔄 目前操作: 旋轉";
+            } else {
+                transformControl.setMode('translate');
+                // 恢復平移模式時，將所有軸向打開
+                transformControl.showX = true;
+                transformControl.showZ = true;
+                transformControl.showY = true;
+                btnMode.innerText = "🔄 目前操作: 平移";
+            }
+        }
+
+        // 【關鍵修正】：將 window 改為 renderer.domElement，避免點擊 UI 時觸發取消選取
+        renderer.domElement.addEventListener('pointerdown', (event) => {
+            if (!editMode) return;
+
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(buildings, true);
+
+            if (intersects.length > 0) {
+                let object = intersects[0].object;
+                while (object.parent && !buildings.includes(object)) {
+                    object = object.parent;
+                }
+                
+                if (buildings.includes(object)) {
+                    selectedBuilding = object;
+                    transformControl.attach(selectedBuilding);
+                }
+            } else {
+                if (!transformControl.dragging) {
+                    transformControl.detach();
+                    selectedBuilding = null;
+                }
+            }
+            updateSelectionUI();
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        });
+
+        updateFloorInputs();
+        addBuilding();
+        animate();
+function exportToDXF() {
+    // 1. 定義 DXF 檔案的頭部結構 (Minimal DXF Header)
+    let dxf = "0\nSECTION\n2\nENTITIES\n";
+
+    // 2. 歷遍場景中所有的建築群組
+    buildings.forEach(buildingGroup => {
+        buildingGroup.traverse((child) => {
+            // 我們只抓取實體網格 (Mesh)，排除線條 (LineSegments) 或文字標籤
+            if (child.isMesh && child.parent.name !== "dimensions") {
+                
+                // 確保取得模型在 3D 世界中的絕對座標矩陣
+                child.updateMatrixWorld();
+                
+                const geometry = child.geometry;
+                const positions = geometry.attributes.position;
+                const indices = geometry.index;
+
+                if (!positions) return;
+
+                // 建立一個寫入 3DFACE 的小函數
+                const addFace = (v1, v2, v3) => {
+                    // AutoCAD 座標系轉換：
+                    // WebGL: X(右), Y(上), Z(前/後)
+                    // AutoCAD: X(右), Y(前/後), Z(上)
+                    // 因此我們將 WebGL 的 -Z 映射到 CAD 的 Y，WebGL 的 Y 映射到 CAD 的 Z
+                    
+                    dxf += "0\n3DFACE\n";
+                    dxf += "8\n3D_Building\n"; // 將圖元放進名為 '3D_Building' 的圖層
+                    
+                    dxf += `10\n${v1.x.toFixed(4)}\n20\n${(-v1.z).toFixed(4)}\n30\n${v1.y.toFixed(4)}\n`; // 第一點
+                    dxf += `11\n${v2.x.toFixed(4)}\n21\n${(-v2.z).toFixed(4)}\n31\n${v2.y.toFixed(4)}\n`; // 第二點
+                    dxf += `12\n${v3.x.toFixed(4)}\n22\n${(-v3.z).toFixed(4)}\n32\n${v3.y.toFixed(4)}\n`; // 第三點
+                    dxf += `13\n${v3.x.toFixed(4)}\n23\n${(-v3.z).toFixed(4)}\n33\n${v3.y.toFixed(4)}\n`; // 第四點 (三角形的第4點重複第3點)
+                };
+
+                const vA = new THREE.Vector3();
+                const vB = new THREE.Vector3();
+                const vC = new THREE.Vector3();
+
+                // 解析幾何體的三角形頂點
+                if (indices) {
+                    // 有索引的幾何體 (Indexed Geometry)
+                    for (let i = 0; i < indices.count; i += 3) {
+                        vA.fromBufferAttribute(positions, indices.getX(i)).applyMatrix4(child.matrixWorld);
+                        vB.fromBufferAttribute(positions, indices.getX(i+1)).applyMatrix4(child.matrixWorld);
+                        vC.fromBufferAttribute(positions, indices.getX(i+2)).applyMatrix4(child.matrixWorld);
+                        addFace(vA, vB, vC);
+                    }
+                } else {
+                    // 無索引的幾何體 (Non-indexed Geometry)
+                    for (let i = 0; i < positions.count; i += 3) {
+                        vA.fromBufferAttribute(positions, i).applyMatrix4(child.matrixWorld);
+                        vB.fromBufferAttribute(positions, i+1).applyMatrix4(child.matrixWorld);
+                        vC.fromBufferAttribute(positions, i+2).applyMatrix4(child.matrixWorld);
+                        addFace(vA, vB, vC);
+                    }
+                }
+            }
+        });
+    });
+
+    // 3. 結束 DXF 檔案結構
+    dxf += "0\nENDSEC\n0\nEOF\n";
+
+    // 4. 觸發瀏覽器下載
+    const blob = new Blob([dxf], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.style.display = 'none';
+    link.href = url;
+    link.download = 'Building_Model_3D.dxf';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+}
+    </script>
+</body>
+</html>
