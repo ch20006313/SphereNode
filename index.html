@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>星軌球體導覽系統 - 明亮版</title>
+  <style>
+    /* ================= 全域與背景設定 (改為白色) ================= */
+    body {
+      margin: 0; padding: 0;
+      height: 100vh;
+      background-color: #ffffff; 
+      /* 加入極淡的網格，讓白色背景不會太過死板，提升空間感 */
+      background-image: 
+        linear-gradient(rgba(0,0,0,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,0,0,0.03) 1px, transparent 1px);
+      background-size: 30px 30px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+      overflow: hidden;
+      cursor: default;
+    }
+
+    /* ================= 畫面中心定位點 ================= */
+    .center-anchor {
+      position: absolute;
+      top: 50%; left: 50%;
+      width: 0; height: 0;
+      z-index: 100;
+    }
+
+    /* 球體外部容器：負責排版與位移 */
+    .sphere-wrapper {
+      position: absolute;
+      width: 170px; height: 170px;
+      margin-left: -85px; margin-top: -85px; 
+      transition: transform 0.8s cubic-bezier(0.25, 1, 0.3, 1);
+      z-index: 1;
+    }
+
+    /* ================= 排版邏輯：預設微笑曲線 ================= */
+    body:not(.has-active) .wrapper-1 { transform: translate(-450px, -70px); }
+    body:not(.has-active) .wrapper-2 { transform: translate(-220px, 40px); }
+    body:not(.has-active) .wrapper-3 { transform: translate(0px, 90px); }
+    body:not(.has-active) .wrapper-4 { transform: translate(220px, 40px); }
+    body:not(.has-active) .wrapper-5 { transform: translate(450px, -70px); }
+
+    /* ================= 排版邏輯：邊緣散開狀態 ================= */
+    body.has-active .wrapper-1:not(.active) { transform: translate(-42vw, -38vh) scale(0.65); z-index: 10;} 
+    body.has-active .wrapper-2:not(.active) { transform: translate(42vw, -38vh) scale(0.65); z-index: 10;}  
+    body.has-active .wrapper-3:not(.active) { transform: translate(-42vw, 0vh) scale(0.65); z-index: 10;}   
+    body.has-active .wrapper-4:not(.active) { transform: translate(42vw, 0vh) scale(0.65); z-index: 10;}    
+    body.has-active .wrapper-5:not(.active) { transform: translate(0vw, 38vh) scale(0.65); z-index: 10;}    
+
+    /* ================= 排版邏輯：啟動置中狀態 ================= */
+    .sphere-wrapper.active {
+      transform: translate(0px, 0px) scale(2.6); 
+      z-index: 999;
+    }
+
+    /* ================= 呼吸微動畫 ================= */
+    .float-layer {
+      width: 100%; height: 100%;
+      animation: float 4s ease-in-out infinite;
+    }
+    .wrapper-1 .float-layer { animation-delay: 0s; }
+    .wrapper-2 .float-layer { animation-delay: -0.8s; }
+    .wrapper-3 .float-layer { animation-delay: -1.6s; }
+    .wrapper-4 .float-layer { animation-delay: -2.4s; }
+    .wrapper-5 .float-layer { animation-delay: -3.2s; }
+
+    @keyframes float {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-10px); }
+    }
+
+    /* ================= 球體本體與色彩設計 ================= */
+    .sphere {
+      width: 100%; height: 100%;
+      border-radius: 50%;
+      cursor: pointer;
+      display: flex; flex-direction: column; 
+      justify-content: center; align-items: center;
+      box-shadow: 0 15px 35px rgba(0,0,0,0.15), 
+                  inset -10px -10px 20px rgba(0,0,0,0.15), 
+                  inset 10px 10px 25px rgba(255,255,255,0.8);
+      transition: transform 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .wrapper-1 .sphere { background: radial-gradient(circle at 30% 30%, #FF7E5F, #FEB47B); } 
+    .wrapper-2 .sphere { background: radial-gradient(circle at 30% 30%, #43E97B, #38F9D7); } 
+    .wrapper-3 .sphere { background: radial-gradient(circle at 30% 30%, #FA709A, #FEE140); } 
+    .wrapper-4 .sphere { background: radial-gradient(circle at 30% 30%, #667EEA, #764BA2); } 
+    .wrapper-5 .sphere { background: radial-gradient(circle at 30% 30%, #4FACFE, #00F2FE); } 
+
+    .sphere-wrapper:not(.active) .sphere:hover {
+      transform: scale(1.08);
+      box-shadow: 0 25px 45px rgba(0,0,0,0.25), inset -10px -10px 20px rgba(0,0,0,0.15), inset 10px 10px 25px rgba(255,255,255,0.9);
+    }
+    
+    .sphere-wrapper.active .sphere {
+      box-shadow: 0 35px 80px rgba(0,0,0,0.25), inset -15px -15px 30px rgba(0,0,0,0.15), inset 15px 15px 35px rgba(255,255,255,0.6);
+      cursor: default;
+    }
+
+    /* ================= 內部文字與選單系統 ================= */
+    .content-title {
+      color: #ffffff; 
+      text-shadow: 1px 2px 4px rgba(0,0,0,0.4); 
+      font-size: 24px; 
+      font-weight: 900;
+      text-align: center; line-height: 1.25;
+      padding: 0 10px;
+      transition: all 0.6s cubic-bezier(0.25, 1, 0.3, 1);
+      pointer-events: none; 
+    }
+
+    /* 修改處：將 translateY 的數值從 -22px 加大到 -40px，確保多行文字往上提，不遮擋下方選單 */
+    .sphere-wrapper.active .content-title {
+      transform: translateY(-40px) scale(0.45);
+    }
+
+    /* 詳細選單容器 */
+    .content-menu {
+      position: absolute;
+      top: 55%; left: 50%; transform: translate(-50%, -50%);
+      width: 75%;
+      display: flex; flex-direction: column; gap: 2.5px;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.2s ease; 
+    }
+    .sphere-wrapper.active .content-menu {
+      opacity: 1; pointer-events: auto;
+      transition: opacity 0.5s ease 0.4s; 
+    }
+
+    /* 選單內部按鈕 */
+    .menu-btn {
+      background: rgba(255, 255, 255, 0.9); 
+      color: #333; 
+      border-radius: 4px;
+      font-size: 6px; 
+      font-weight: bold;
+      padding: 3px 0;
+      text-align: center; cursor: pointer;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+      transition: all 0.2s;
+    }
+    .menu-btn:hover {
+      background: #ffffff;
+      transform: scale(1.03);
+      color: #005BEA;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="center-anchor" id="container">
+    
+    <div class="sphere-wrapper wrapper-1">
+      <div class="float-layer">
+        <div class="sphere">
+          <div class="content-title">建築改良物<br>及水利設施</div>
+          <div class="content-menu">
+            <div class="menu-btn" onclick="alert('進入：新增改良物')">新增改良物</div>
+            <div class="menu-btn" onclick="alert('進入：水利清單')">水利清單</div>
+            <div class="menu-btn" onclick="alert('進入：圖資比對')">圖資比對</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sphere-wrapper wrapper-2">
+      <div class="float-layer">
+        <div class="sphere">
+          <div class="content-title">農作物及漁產</div>
+          <div class="content-menu">
+            <div class="menu-btn" onclick="alert('進入：農作調查表')">農作調查表</div>
+            <div class="menu-btn" onclick="alert('進入：漁產現況')">漁產現況</div>
+            <div class="menu-btn" onclick="alert('進入：單價分析')">單價分析</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sphere-wrapper wrapper-3">
+      <div class="float-layer">
+        <div class="sphere">
+          <div class="content-title">機械及<br>營業損失</div>
+          <div class="content-menu">
+            <div class="menu-btn" onclick="alert('進入：營業損失試算')">營業損失試算</div>
+            <div class="menu-btn" onclick="alert('進入：設備盤點')">設備盤點</div>
+            <div class="menu-btn" onclick="alert('進入：拆遷補償')">拆遷補償</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sphere-wrapper wrapper-4">
+      <div class="float-layer">
+        <div class="sphere">
+          <div class="content-title">清冊</div>
+          <div class="content-menu">
+            <div class="menu-btn" onclick="alert('進入：產出總表')">產出總表</div>
+            <div class="menu-btn" onclick="alert('進入：匯出 EXCEL')">匯出 EXCEL</div>
+            <div class="menu-btn" onclick="alert('進入：歷史紀錄')">歷史紀錄</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sphere-wrapper wrapper-5">
+      <div class="float-layer">
+        <div class="sphere">
+          <div class="content-title">法規</div>
+          <div class="content-menu">
+            <div class="menu-btn" onclick="alert('進入：補償條例')">補償條例</div>
+            <div class="menu-btn" onclick="alert('進入：地方自治法')">地方自治法</div>
+            <div class="menu-btn" onclick="alert('進入：常見問答')">常見問答</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    const wrappers = document.querySelectorAll('.sphere-wrapper');
+    const body = document.body;
+
+    wrappers.forEach(wrapper => {
+      wrapper.addEventListener('mouseenter', () => {
+        if (!wrapper.classList.contains('active')) {
+          wrappers.forEach(w => w.classList.remove('active'));
+          
+          wrapper.classList.add('active');
+          body.classList.add('has-active'); 
+        }
+      });
+
+      const menuBtns = wrapper.querySelectorAll('.menu-btn');
+      menuBtns.forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+        });
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      const isInsideSphere = e.target.closest('.sphere-wrapper');
+      
+      if (!isInsideSphere) {
+        wrappers.forEach(w => w.classList.remove('active'));
+        body.classList.remove('has-active');
+      }
+    });
+  </script>
+</body>
+</html>
